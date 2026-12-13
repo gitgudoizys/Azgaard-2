@@ -5,6 +5,7 @@ import { Icons } from "@/model/icons";
 import { BattleSite } from "@/model/political/battle/battle-site";
 import type { Regiment } from "@/model/political/military-generator";
 import { Military } from "@/model/political/military-generator";
+import { Siege } from "@/model/political/siege-generator";
 import { Tags } from "@/model/tags";
 import {
   drawRegiment,
@@ -112,6 +113,11 @@ function renderDialog(): void {
     </div>
     <div id="regimentBottom">
       <button id="regimentAttack" data-tip="${t("Attack foreign regiment")}" class="icon-button-melee"></button>
+      <button
+        id="regimentStorm"
+        data-tip="${t("Storm a burg with this regiment: if it wins, the burg and the land around it join the state")}"
+        class="icon-fort-awesome"
+      ></button>
       <button id="regimentAdd" data-tip="${t("Create a new regiment or fleet")}" class="icon-user-plus"></button>
       <button id="regimentSplit" data-tip="${t("Split regiment into 2 separate ones")}" class="icon-half"></button>
       <button
@@ -142,6 +148,7 @@ function renderDialog(): void {
   ensureEl("regimentIconChange").addEventListener("click", changeIcon);
   ensureEl("regimentTags").addEventListener("change", changeTags);
   ensureEl("regimentAttack").addEventListener("click", toggleAttack);
+  ensureEl("regimentStorm").addEventListener("click", toggleStorm);
   ensureEl("regimentToggleVisibility").addEventListener("click", toggleVisibility);
   ensureEl("regimentRegenerateLegend").addEventListener("click", regenerateLegend);
   ensureEl("regimentLegend").addEventListener("click", editLegend);
@@ -419,6 +426,56 @@ function toggleAttack(): void {
   }
 }
 
+function toggleStorm(): void {
+  const button = ensureEl("regimentStorm");
+  button.classList.toggle("pressed");
+  if (button.classList.contains("pressed")) {
+    select<SVGGElement, unknown>("#viewbox").style("cursor", "crosshair").on("click", stormBurgOnClick);
+    StatusLine.pin("regimentStorm", t("Click on a burg to storm it with the regiment"));
+    select(Layers.get("military").find()).selectAll(":scope > g").classed("draggable", false);
+  } else {
+    StatusLine.unpin("regimentStorm");
+    select(Layers.get("military").find()).selectAll(":scope > g").classed("draggable", true);
+    applyDefaultViewboxEvents();
+  }
+}
+
+function stormBurgOnClick(this: SVGGElement, event: MouseEvent): void {
+  const regiment = getRegiment();
+  if (!regiment) return;
+  const [x, y] = getPointer(event, this);
+  const cell = Pack.findCell(x, y);
+  const burgId = cell === undefined ? 0 : pack.cells.burg[cell];
+  if (!burgId) {
+    toast(t("Please click on a burg"), "error");
+    return;
+  }
+
+  try {
+    const { burg, won, losses } = Siege.storm(regiment.state, regiment.i, burgId);
+    if (won) {
+      toast(
+        t("{{burg}} is stormed. The burg and the land around it join {{state}}. Troops lost: {{losses}}", {
+          burg,
+          state: pack.states[regiment.state].name,
+          losses: String(losses)
+        }),
+        "success"
+      );
+    } else {
+      toast(t("The storm of {{burg}} failed. Troops lost: {{losses}}", { burg, losses: String(losses) }), "error");
+    }
+  } catch (error) {
+    toast((error as Error).message, "error");
+  }
+
+  toggleStorm();
+  updateRegimentElement(regiment, selectedRegiment!);
+  updateRegimentData(regiment);
+  Layers.draw("states", "borders", "provinces", "emblems", "labels");
+  refreshEditors();
+}
+
 async function attackRegimentOnClick(this: SVGGElement, event: MouseEvent): Promise<void> {
   if (!selectedRegiment) return;
   const regSelected = (event.target as Element).closest<SVGGElement>("[data-layer=military] > g > g");
@@ -608,8 +665,9 @@ function closeEditor(): void {
   armiesSel.selectAll<SVGGElement, unknown>("g>g").call(drag<SVGGElement, unknown>().on("drag", null));
   ensureEl("regimentAdd").classList.remove("pressed");
   ensureEl("regimentAttack").classList.remove("pressed");
+  ensureEl("regimentStorm").classList.remove("pressed");
   ensureEl("regimentAttach").classList.remove("pressed");
-  for (const key of ["regimentAdd", "regimentAttack", "regimentMerge"]) StatusLine.unpin(key);
+  for (const key of ["regimentAdd", "regimentAttack", "regimentStorm", "regimentMerge"]) StatusLine.unpin(key);
   applyDefaultViewboxEvents();
   selectedRegiment = null;
   Dialog.destroy("regimentEditor");
