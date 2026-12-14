@@ -839,37 +839,49 @@ This small feature was added as a test. It shows how to add a real map change in
 
 **What it does**
 
-A regiment can storm a burg of another state. The stronger force wins. If the regiment wins, the burg and its neighbouring land join the regiment's state.
+A regiment can storm a burg of another state. The map first shows the road the army takes, with the distance and the days. You confirm the attack. If the regiment wins, it moves into the burg and the burg's land changes colour. The land is only a conquest at first: it has grey stripes and a thin border. You finish the conquest in the burg editor, where its allegiance changes from "mixed" to "one".
 
 **Where the code is**
 
-- Model: `src/model/political/siege-generator.ts` (`Siege.storm`).
-- UI: the new castle button in `src/controllers/political/military/regiment-editor.ts`.
+- Model: `src/model/political/siege-generator.ts` (`Siege.march`, `Siege.storm`, `Siege.setAllegiance`).
+- Conquest data: `src/model/political/occupation.ts`.
+- UI: the castle button in `src/controllers/political/military/regiment-editor.ts`, the Allegiance field in `src/controllers/political/burgs/burg-editor.ts`.
+- Map marks: `src/renderers/draw-states.ts` (stripes) and `src/renderers/draw-borders.ts` (thin border).
 - Test: `src/model/political/siege-generator.test.ts`.
 
 **The rules**
 
+- The march uses the same pathfinder as the Journey tool (`Journeys.findPath`), so the road follows terrain and real roads.
+- March speed = the speed of the slowest unit in the regiment. The army moves at the pace of its slowest arm.
+- A march day is 8 hours. The dialog shows the distance in your distance unit and the time in days and hours.
 - Garrison troops = 2% of the burg's people. A walled burg doubles that power. A citadel adds 40%.
 - Attack power = the regiment's troops, weighted by unit power and upkeep, the same way the military screens weigh them, counted in men.
 - The attacker wins if its power is at least the defense power. There is no dice roll. That keeps the test run easy to predict.
 - Losses = a share of the regiment, based on the two powers, from 2% to 50%. A weak garrison costs the attacker little.
+- A win moves the regiment into the burg. A loss sends the survivors to the nearest burg of their own state.
 - A capital cannot be stormed. Move the capital first. This matches the rule in `States.setCells`.
 - The won burg and its land go through `States.setCells`. Provinces, state neighbours, statistics and poles update themselves.
-- The event goes into the story log as a conquest.
+- The state border stays where it was: the land keeps its old state for borders, and the conquest gets a thinner, dashed border.
+- Grey stripes over the land show that the conquest is not official yet.
+- Allegiance "one" ends the conquest: the stripes and the thin border go away, and the land is fully part of the state.
+- Each step writes a Chronicle event: the storm, and later the annexation. Both carry the tag `conquest` and a note with the distance, the march time and the land taken.
 
 **The steps**
 
 1. Open the map and pick a state.
 2. Open **Regiments Overview** and click the pencil on a regiment with troops.
 3. Click the castle button. The cursor becomes a crosshair.
-4. Click a burg of another state.
-5. Read the toast. A win moves the border. A loss only costs troops.
+4. Click a burg of another state. The road appears on the map, and a window shows the distance and the march time.
+5. Click **Storm**. A win moves the regiment into the burg and stripes the land. A loss sends the survivors home.
+6. Open the burg editor. The header says where the land was taken from. Change **Allegiance** to "one" to finish the conquest.
+7. Open the **Chronicle** to see both events.
 
 **Limits of this test run**
 
 - It does not open the battle screen. The full siege simulator is separate and much deeper.
 - It is not a war declaration. Diplomacy stays as it is.
 - It takes land only around the burg, not a whole province.
+- The stripes and the thin border are drawing only. The state data already holds the land, as it must for the map to stay consistent.
 
 That is enough to see the important thing: one small model function plus one controller hook changes the world safely.
 
@@ -902,7 +914,10 @@ The base path matters. `http://localhost:5173/` alone does not open the app.
 2. Open the burger menu, then **Regiments Overview** (or **Military** → **Regiments**).
 3. Pick a state in the filter. Click the pencil next to a regiment with troops.
 4. Click the castle button and then a burg of another state.
-5. Watch the state layer redraw with the new border.
+5. Check the road, the distance and the time, then click **Storm**.
+6. Watch the state layer redraw: new colour, grey stripes, thin conquest border.
+7. Open the burg editor and change **Allegiance** from "mixed" to "one".
+8. Open the **Chronicle** to see the conquest events.
 
 **Useful commands**
 
@@ -933,7 +948,8 @@ FMG.Layers.draw("states");                 // redraw one layer
 - The burg may already belong to the regiment's state.
 - The regiment may have no troops.
 - You may have clicked a cell without a burg. Zoom in and click the town icon.
-- Check that the state layer is visible.
+- No road may exist between the regiment and the burg. A fleet needs water, and land troops cannot cross the sea.
+- Check that the state and border layers are visible.
 
 **A safe way to test the world change**
 

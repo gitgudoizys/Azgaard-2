@@ -5,8 +5,9 @@ import { Icons } from "@/model/icons";
 import { BattleSite } from "@/model/political/battle/battle-site";
 import type { Regiment } from "@/model/political/military-generator";
 import { Military } from "@/model/political/military-generator";
-import { Siege } from "@/model/political/siege-generator";
+import { type March, Siege } from "@/model/political/siege-generator";
 import { Tags } from "@/model/tags";
+import { getSegmentPathData } from "@/renderers/draw-journeys";
 import {
   drawRegiment,
   getRegimentStep,
@@ -18,6 +19,7 @@ import {
 } from "@/renderers/draw-military";
 import { Layers } from "@/renderers/layers";
 import { speak } from "@/services/speech";
+import type { JourneySegment } from "@/types/journey";
 import { Dialog } from "@/ui/dialog/dialog";
 import { noteButton, refreshEditors, speakButton } from "@/ui/dialog/dialog-helpers";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
@@ -440,6 +442,36 @@ function toggleStorm(): void {
   }
 }
 
+/** Show the road the regiment takes to the burg, as the Journey tool draws a trail */
+function drawMarch(march: March): void {
+  const d = getSegmentPathData({ points: march.points } as JourneySegment);
+  select(Layers.get("debug").find())
+    .append("path")
+    .attr("id", "marchTrail")
+    .attr("d", d)
+    .attr("fill", "none")
+    .attr("stroke", "#b03a2e")
+    .attr("stroke-width", "calc(1.4 * var(--px))")
+    .attr("stroke-dasharray", "calc(3 * var(--px))")
+    .attr("stroke-linecap", "round")
+    .attr("marker-end", "url(#end-arrow)");
+}
+
+function clearMarch(): void {
+  select(Layers.get("debug").find()).selectAll("#marchTrail").remove();
+}
+
+/** The regiment node was drawn again: bind it, find it by id and rebuild the editor's handles on it */
+function redrawRegiments(): void {
+  const id = selectedRegiment?.id;
+  Layers.draw("military");
+  bindRegiments();
+  selectedRegiment = id ? findEl<SVGGElement>(id) : null;
+  if (!selectedRegiment) return;
+  drawBase();
+  drawRotationControl();
+}
+
 function stormBurgOnClick(this: SVGGElement, event: MouseEvent): void {
   const regiment = getRegiment();
   if (!regiment) return;
@@ -450,26 +482,79 @@ function stormBurgOnClick(this: SVGGElement, event: MouseEvent): void {
     toast(t("Please click on a burg"), "error");
     return;
   }
+  const burg = pack.burgs[burgId];
 
+  let march: March;
   try {
-    const { burg, won, losses } = Siege.storm(regiment.state, regiment.i, burgId);
+    march = Siege.march(regiment.state, regiment.i, burgId);
+  } catch (error) {
+    toast((error as Error).message, "error");
+    return;
+  }
+
+  toggleStorm(); // the map takes its usual clicks back while the question is open
+  drawMarch(march);
+
+  Dialog.confirm({
+    title: t("Storm {{burg}}", { burg: burg.name! }),
+    message: sentences(
+      t("{{regiment}} marches {{march}} to {{burg}}.", {
+        regiment: regiment.name,
+        march: march.label,
+        burg: burg.name!
+      }),
+      t(
+        "A win gives the burg and the land around it to {{state}}; the land stays a conquest until you make its allegiance one.",
+        {
+          state: pack.states[regiment.state].name
+        }
+      ),
+      t("Storm the burg?")
+    ),
+    confirm: t("Storm"),
+    onConfirm: () => stormBurg(regiment, burgId, march),
+    onCancel: clearMarch
+  });
+}
+
+/** Run the storm, then move the regiment: into the burg on a win, back to the nearest friendly burg on a loss */
+function stormBurg(regiment: Regiment, burgId: number, march: March): void {
+  clearMarch();
+  try {
+    const { burg, won, losses } = Siege.storm(regiment.state, regiment.i, burgId, march);
     if (won) {
+      const taken = pack.burgs[burgId];
+      Military.move(regiment.state, regiment.i, taken.x, taken.y);
       toast(
-        t("{{burg}} is stormed. The burg and the land around it join {{state}}. Troops lost: {{losses}}", {
-          burg,
-          state: pack.states[regiment.state].name,
-          losses: String(losses)
-        }),
+        t(
+          "{{burg}} is stormed. The burg and the land around it join {{state}}, held as a conquest. Troops lost: {{losses}}",
+          {
+            burg,
+            state: pack.states[regiment.state].name,
+            losses: String(losses)
+          }
+        ),
         "success"
       );
     } else {
-      toast(t("The storm of {{burg}} failed. Troops lost: {{losses}}", { burg, losses: String(losses) }), "error");
+      const retreat = Siege.getRetreatBurg(regiment.state, regiment.x, regiment.y);
+      if (retreat) Military.move(regiment.state, regiment.i, retreat.x, retreat.y);
+      toast(
+        retreat
+          ? t("The storm of {{burg}} failed. Troops lost: {{losses}}. The survivors retreat to {{place}}", {
+              burg,
+              losses: String(losses),
+              place: retreat.name!
+            })
+          : t("The storm of {{burg}} failed. Troops lost: {{losses}}", { burg, losses: String(losses) }),
+        "error"
+      );
     }
   } catch (error) {
     toast((error as Error).message, "error");
   }
 
-  toggleStorm();
+  redrawRegiments();
   updateRegimentElement(regiment, selectedRegiment!);
   updateRegimentData(regiment);
   Layers.draw("states", "borders", "provinces", "emblems", "labels");

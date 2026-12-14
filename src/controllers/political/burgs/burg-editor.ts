@@ -5,6 +5,7 @@ import { Markets } from "@/model/economy/markets-generator";
 import { Prosperity } from "@/model/economy/prosperity";
 import type { Burg } from "@/model/political/burgs-generator";
 import { Burgs } from "@/model/political/burgs-generator";
+import { Siege } from "@/model/political/siege-generator";
 import { Meanings } from "@/model/society/names/meanings";
 import { Toponyms } from "@/model/society/names/toponyms-generator";
 import { Tags } from "@/model/tags";
@@ -15,7 +16,14 @@ import { Layers } from "@/renderers/layers";
 import type { Market } from "@/types/economy";
 import { renderDevelopment } from "@/ui/development-view";
 import { Dialog } from "@/ui/dialog/dialog";
-import { closeEntityDialogs, nameEditButton, noteButton, offerRename, RENAME_OFFER } from "@/ui/dialog/dialog-helpers";
+import {
+  closeEntityDialogs,
+  nameEditButton,
+  noteButton,
+  offerRename,
+  RENAME_OFFER,
+  refreshEditors
+} from "@/ui/dialog/dialog-helpers";
 import { EconomyTerms, prosperityTip, renderProsperity } from "@/ui/economy-view";
 import { applyDefaultViewboxEvents } from "@/ui/map/viewbox-events";
 import { zoomTo } from "@/ui/map/zoom";
@@ -84,6 +92,13 @@ function renderDialog(): void {
                 ${nameEditButton("burgNameEdit")}
                 <div id="burgMeaning" style="font-size: 0.9em; font-style: italic; color: #666" data-tip="${t("Meaning")}"></div>
               </div>
+            </div>
+            <div data-tip="${t("Allegiance: one means the burg is fully part of its state, mixed means it was taken in war and is held, not yet annexed")}">
+              <div class="label">${t("Allegiance")}:</div>
+              <select id="burgAllegiance">
+                <option value="one">${t("one")}</option>
+                <option value="mixed">${t("mixed")}</option>
+              </select>
             </div>
             <div data-tip="${t("Select burg group. Groups defines burg icon, label size and style")}">
               <div class="label">${t("Group")}:</div>
@@ -258,6 +273,7 @@ function renderDialog(): void {
 
   ensureEl("burgNameEdit").addEventListener("click", editName);
   ensureEl("burgGroup").addEventListener("change", changeGroup);
+  ensureEl("burgAllegiance").addEventListener("change", changeAllegiance);
   ensureEl("burgGroupConfigure").addEventListener("click", editBurgGroups);
   ensureEl("burgType").addEventListener("change", changeType);
   ensureEl("burgCulture").addEventListener("change", changeCulture);
@@ -309,7 +325,9 @@ function updateBurgValues(): void {
   const province = pack.cells.province[b.cell];
   const provinceName = province ? `${pack.provinces[province].fullName}, ` : "";
   const stateName = pack.states[b.state!].fullName || pack.states[b.state!].name;
-  ensureEl("burgProvinceAndState").textContent = provinceName + stateName;
+  const takenFrom = b.allegiance === "mixed" ? pack.states[b.formerState ?? 0] : undefined;
+  const occupied = takenFrom?.i ? ` (${t("taken in war from {{state}}", { state: takenFrom.name })})` : "";
+  ensureEl("burgProvinceAndState").textContent = provinceName + stateName + occupied;
 
   showName(b);
   ensureEl<HTMLSelectElement>("burgGroup").value = b.group!;
@@ -319,6 +337,7 @@ function updateBurgValues(): void {
   );
   ensureEl("burgWealth").innerHTML = `🟡 ${rn(b.population! > 0 ? (b.product || 0) / b.population! : 0, 2)}`;
   ensureEl<HTMLInputElement>("burgTags").value = Tags.format(b.tags);
+  ensureEl<HTMLSelectElement>("burgAllegiance").value = b.allegiance === "mixed" ? "mixed" : "one";
 
   // update list and select culture
   const cultureSelect = ensureEl<HTMLSelectElement>("burgCulture");
@@ -372,6 +391,23 @@ function editName(): void {
       Layers.draw("labels");
     }
   });
+}
+
+/** one: the burg is fully part of its state; mixed: it was taken in war and is held until it is annexed */
+function changeAllegiance(this: HTMLSelectElement): void {
+  const burg = pack.burgs[getSelectedId()];
+  const value = this.value === "mixed" ? "mixed" : "one";
+  try {
+    Siege.setAllegiance(burg.i, value);
+  } catch (error) {
+    toast(errorText(error), "error");
+    this.value = burg.allegiance === "mixed" ? "mixed" : "one";
+    return;
+  }
+
+  Layers.draw("states", "borders", "labels", "burgIcons");
+  updateBurgValues();
+  refreshEditors();
 }
 
 function changeGroup(this: HTMLSelectElement): void {

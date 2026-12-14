@@ -424,10 +424,14 @@ class EventsModel {
   }
 
   /** Log a generated act, such as a cession; doing it again today for the same subject updates that event */
-  logAct(act: string, details: { name: string; states: number[]; tag: string }): number {
+  logAct(act: string, details: { name: string; states: number[]; tag: string; note?: string }): number {
     const previous = this.currentAct(act);
     if (previous) {
-      Object.assign(previous, { name: details.name, states: details.states });
+      Object.assign(previous, {
+        name: details.name,
+        states: details.states,
+        ...(details.note ? { note: details.note } : {})
+      });
       return previous.i;
     }
     const present = this.present();
@@ -438,6 +442,7 @@ class EventsModel {
       end: present,
       states: details.states,
       tags: [details.tag],
+      ...(details.note ? { note: details.note } : {}),
       act,
       auto: true
     });

@@ -1,6 +1,8 @@
 import { select } from "d3";
+import { getOccupiedCells } from "@/model/political/occupation";
 import type { Layer } from "@/renderers/layer";
 import { log } from "@/utils/logger";
+import { getIsolines } from "@/utils/path-utils";
 
 const bordersRenderer = (layer: Layer) => {
   log.time("drawBorders");
@@ -10,12 +12,20 @@ const bordersRenderer = (layer: Layer) => {
   const provincePath: string[] = [];
   const checked: { [key: string]: boolean } = {};
 
+  // land held by conquest keeps its old state border: the war has not ended, so the new one is thin
+  const occupied = getOccupiedCells();
+  const official = occupied.size ? Uint16Array.from(cells.state) : cells.state;
+  for (const [cell, { from }] of occupied) official[cell] = from;
+  const conquestPath = occupied.size
+    ? (getIsolines(pack, cellId => (occupied.has(cellId) ? "occupied" : null), { fill: true }).occupied?.fill ?? "")
+    : "";
+
   const isLand = (cellId: number) => cells.h[cellId] >= 20;
 
   for (let cellId = 0; cellId < cells.i.length; cellId++) {
     if (!cells.state[cellId]) continue;
     const provinceId = cells.province[cellId];
-    const stateId = cells.state[cellId];
+    const stateId = official[cellId];
 
     // bordering cell of another province
     if (provinceId) {
@@ -25,7 +35,7 @@ const bordersRenderer = (layer: Layer) => {
           neibProvinceId &&
           provinceId > neibProvinceId &&
           !checked[`prov-${provinceId}-${neibProvinceId}-${cellId}`] &&
-          cells.state[neibId] === stateId
+          cells.state[neibId] === cells.state[cellId]
         );
       });
 
@@ -50,13 +60,13 @@ const bordersRenderer = (layer: Layer) => {
 
     // if cell is on state border
     const stateToCell = cells.c[cellId].find(neibId => {
-      const neibStateId = cells.state[neibId];
+      const neibStateId = official[neibId];
       return isLand(neibId) && stateId > neibStateId && !checked[`state-${stateId}-${neibStateId}-${cellId}`];
     });
 
     if (stateToCell !== undefined) {
       const addToChecked = (cellId: number) => {
-        checked[`state-${stateId}-${cells.state[stateToCell]}-${cellId}`] = true;
+        checked[`state-${stateId}-${official[stateToCell]}-${cellId}`] = true;
       };
       const border = getBorder({
         type: "state",
@@ -75,6 +85,18 @@ const bordersRenderer = (layer: Layer) => {
   select(layer.getEl()).attr("fill", "none").selectAll("path").remove();
   select(layer.getChild("stateBorders")).append("path").attr("d", statePath.join(" "));
   select(layer.getChild("provinceBorders")).append("path").attr("d", provincePath.join(" "));
+  if (conquestPath) {
+    // the second border: thinner, and only drawn once the war has made it
+    select(layer.getChild("conquestBorders"))
+      .append("path")
+      .attr("d", conquestPath)
+      .attr("fill", "none")
+      .attr("stroke", "#56566d")
+      .attr("stroke-width", 0.35)
+      .attr("stroke-dasharray", 2)
+      .attr("stroke-linecap", "butt")
+      .attr("opacity", 0.8);
+  }
 
   function getBorder({
     type,
@@ -87,7 +109,7 @@ const bordersRenderer = (layer: Layer) => {
     toCell: number;
     addToChecked: (cellId: number) => void;
   }): string | null {
-    const getType = (cellId: number) => cells[type][cellId];
+    const getType = (cellId: number) => (type === "state" ? official[cellId] : cells[type][cellId]);
     const isTypeFrom = (cellId: number) => cellId < cells.i.length && getType(cellId) === getType(fromCell);
     const isTypeTo = (cellId: number) => cellId < cells.i.length && getType(cellId) === getType(toCell);
 

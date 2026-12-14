@@ -66,6 +66,10 @@ export interface Burg {
   label?: Label;
   note?: string;
   tags?: string[];
+  allegiance?: "one" | "mixed"; // mixed: taken in war and not fully part of its state yet
+  occupiedBy?: number; // the state that stormed the burg
+  formerState?: number; // the state it was taken from
+  conqueredCells?: number[]; // the land that changed hands with it
 }
 
 const BURG_STYLES = ["atlas", "illustrated", "watabou"] as const;

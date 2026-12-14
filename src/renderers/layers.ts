@@ -320,7 +320,7 @@ const mapLayers = [
   new Layer({
     id: "states",
     parent: "viewbox",
-    children: ["statesBody", "statesHalo"].map(id => ({ id, tag: "g" })),
+    children: ["statesBody", "statesOccupation", "statesHalo"].map(id => ({ id, tag: "g" })),
     draw: drawStates
   }),
   new Layer({ id: "provinces", parent: "viewbox", draw: drawProvinces }),
@@ -328,7 +328,7 @@ const mapLayers = [
   new Layer({
     id: "borders",
     parent: "viewbox",
-    children: ["stateBorders", "provinceBorders"].map(id => ({ id, tag: "g" })),
+    children: ["stateBorders", "provinceBorders", "conquestBorders"].map(id => ({ id, tag: "g" })),
     draw: drawBorders
   }),
   new Layer({
